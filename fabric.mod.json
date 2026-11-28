@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "obsidianfarmer",
+  "version": "${version}",
+  "name": "Obsidian Farmer",
+  "description": "Automatyczne farmienie obsydianu z portali w Netherze.",
+  "authors": ["you"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["pl.obsidianfarmer.ObsidianFarmerClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "fabric-api": "*",
+    "minecraft": "~1.21.4",
+    "java": ">=21"
+  }
+}

@@ -9,6 +9,18 @@ base {
     archivesName = project.archives_base_name
 }
 
+sourceSets {
+    main {
+        java {
+            srcDirs = ['.']
+            include '*.java'
+        }
+        resources {
+            srcDirs = []
+        }
+    }
+}
+
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     mappings loom.officialMojangMappings()
@@ -18,9 +30,11 @@ dependencies {
 
 processResources {
     inputs.property "version", project.version
-    filesMatching("fabric.mod.json") {
+    from('fabric.mod.json') {
         expand "version": project.version
     }
+    from('en_us.json') { into 'assets/obsidianfarmer/lang' }
+    from('pl_pl.json') { into 'assets/obsidianfarmer/lang' }
 }
 
 tasks.withType(JavaCompile).configureEach {

@@ -55,6 +55,8 @@ public class FarmerController {
     private BlockPos farTarget;
     private int farTicks;
     private boolean retriedSkipped;
+    private int dropTargetId = -1;
+    private int dropTicks;
     private final Set<BlockPos> skipped = new HashSet<>();
     private final Set<Integer> ignoredDrops = new HashSet<>();
 
@@ -285,11 +287,12 @@ public class FarmerController {
     }
 
     private void tickCollecting(Minecraft mc, LocalPlayer p) {
+        FarmerConfig cfg = ObsidianFarmerClient.CONFIG;
         List<ItemEntity> drops = mc.level.getEntitiesOfClass(ItemEntity.class,
-                AABB.ofSize(Vec3.atCenterOf(origin), 14, 10, 14),
+                AABB.ofSize(Vec3.atCenterOf(origin), cfg.collectRadius * 2.0, 14, cfg.collectRadius * 2.0),
                 e -> e.getItem().is(Items.OBSIDIAN) && !ignoredDrops.contains(e.getId())
                         && !mc.level.getFluidState(e.blockPosition()).is(FluidTags.LAVA)
-                        && e.getY() > origin.getY() - 3);
+                        && e.getY() > origin.getY() - 6);
         // Item z ostatniego bloku pojawia się u klienta z opóźnieniem, więc
         // "brak dropów" sprawdzamy dopiero po 0,75 s. Max 6 s zbierania.
         if (drops.isEmpty()) {
@@ -297,7 +300,8 @@ public class FarmerController {
             if (timer > 15) finishCycle(mc, p);
             return;
         }
-        if (timer > 20 * 6) { finishCycle(mc, p); return; }
+        // Dłuższy limit, bo zbiera też obsydian leżący dalej (do collectRadius bloków)
+        if (timer > 20 * 15) { finishCycle(mc, p); return; }
 
         ItemEntity nearest = null;
         double best = Double.MAX_VALUE;
@@ -305,11 +309,15 @@ public class FarmerController {
             double d = e.distanceToSqr(p);
             if (d < best) { best = d; nearest = e; }
         }
+        if (nearest.getId() != dropTargetId) { dropTargetId = nearest.getId(); dropTicks = 0; }
+        status = "Zbieram obsydian (" + drops.size() + " w pobliżu)";
         // Skradanie zostaje: portal może wisieć nad lawą.
-        // Jeśli do tego itemu nie da się dojść, pomiń go zamiast kończyć całe zbieranie.
-        if (!walkTowards(mc, p, nearest.position(), true)) {
+        // Max 4 s na jeden item; jeśli nie da się dojść, pomiń go i zbieraj resztę.
+        if (++dropTicks > 80 || !walkTowards(mc, p, nearest.position(), true)) {
             ignoredDrops.add(nearest.getId());
+            dropTargetId = -1;
             stuckStrikes = 0;
+            releaseMovement(mc);
         }
     }
 

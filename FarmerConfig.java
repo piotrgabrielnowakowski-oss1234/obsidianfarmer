@@ -42,6 +42,8 @@ public class FarmerConfig {
     public int maxObsidianNearby = 40;
     /** Gracze, których mod ignoruje przy wykrywaniu. */
     public List<String> friends = new ArrayList<>();
+    /** Z jakiej odległości od portalu zbierać leżący obsydian (bloki). */
+    public int collectRadius = 10;
     public boolean showHud = true;
     public boolean autoEat = true;
 

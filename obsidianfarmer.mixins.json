@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "pl.obsidianfarmer.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "obsidianfarmer-refmap.json",
+  "client": ["MinecraftMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

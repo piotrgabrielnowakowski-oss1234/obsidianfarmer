@@ -10,6 +10,7 @@
   "entrypoints": {
     "client": ["pl.obsidianfarmer.ObsidianFarmerClient"]
   },
+  "mixins": ["obsidianfarmer.mixins.json"],
   "depends": {
     "fabricloader": ">=0.16.0",
     "fabric-api": "*",

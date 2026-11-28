@@ -116,6 +116,14 @@ public class FarmerController {
             if (danger != null) { emergency(mc, danger); return; }
         }
 
+        // Jeśli portal odbił nas z powrotem do overworldu, zacznij cykl od nowa
+        if ((state == State.ARRIVED || state == State.MINING || state == State.COLLECTING)
+                && mc.level.dimension() != Level.NETHER) {
+            releaseKeys(mc);
+            setState(State.WALK_TO_PORTAL, "Wróciłem do overworldu, idę do portalu");
+            return;
+        }
+
         if (cfg.autoEat && canPauseForFood() && p.getFoodData().getFoodLevel() <= 14) {
             int food = findFood(p);
             if (food >= 0) {
@@ -167,7 +175,8 @@ public class FarmerController {
 
     private void tickArrived(Minecraft mc, LocalPlayer p, FarmerConfig cfg) {
         releaseKeys(mc);
-        if (timer < cfg.arrivalDelayTicks) return;
+        // Krótko: trzeba zniszczyć portal, zanim gra odeśle nas z powrotem
+        if (timer < Math.min(cfg.arrivalDelayTicks, 10)) return;
 
         origin = p.blockPosition();
         skipped.clear();
@@ -387,8 +396,8 @@ public class FarmerController {
             if (skipped.contains(pos) || !isSafeToMine(level, p, pos)) continue;
             double dist = eye.distanceTo(Vec3.atCenterOf(pos));
             if (inReachOnly && dist > REACH) continue;
-            // Najpierw wyższe bloki (góra ramy), potem najbliższe
-            double score = -pos.getY() * 100 + dist;
+            // Najbliższe najpierw (szybko niszczy portal), blok pod nogami na końcu
+            double score = dist + (pos.equals(p.blockPosition().below()) ? 10 : 0);
             if (score < bestScore) { bestScore = score; best = pos.immutable(); }
         }
         return best;

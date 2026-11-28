@@ -17,7 +17,8 @@ public class FarmerConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("obsidianfarmer.json");
 
-    public String homeName = "home";
+    /** Nazwa domku do kliknięcia w menu /home, np. "Domek #2". */
+    public String homeName = "Domek #1";
 
     public boolean chestSet = false;
     public int chestX, chestY, chestZ;

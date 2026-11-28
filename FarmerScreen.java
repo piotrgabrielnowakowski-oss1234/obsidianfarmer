@@ -126,7 +126,7 @@ public class FarmerScreen extends Screen {
 
         g.drawCenteredString(font, "§5§lObsidian Farmer", width / 2, top - 20, white);
 
-        g.drawString(font, "Nazwa home:", labelX, top + 5, white);
+        g.drawString(font, "Domek (np. Domek #2):", labelX, top + 5, white);
         g.drawString(font, "Odkładaj przy ≥ obsydianu:", labelX, top + ROW + 5, white);
         g.drawString(font, "Limit sesji (0 = brak):", labelX, top + ROW * 2 + 5, white);
         g.drawString(font, "Zasięg wykr. graczy (0 = wył):", labelX, top + ROW * 3 + 5, white);

@@ -71,6 +71,9 @@ public class FarmerController {
     private ResourceKey<Level> lastDim;
     private int graceTicks;
     private int nullTicks;
+    private boolean homeClicked;
+    private int homeMenuTicks;
+    private int homeClickTimer;
     private int foodAtEatStart;
 
     // ------------------------------------------------------------------ API
@@ -285,15 +288,63 @@ public class FarmerController {
         cfg.save();
         if (cfg.sessionLimit > 0 && sessionCollected >= cfg.sessionLimit) stopAfterDeposit = true;
         sendHome(mc, cfg);
-        msg(mc, "§7Wysyłam §f/home " + cfg.homeName.trim() + " §7(+" + got + " obsydianu)");
+        msg(mc, "§7Wysyłam §f/home§7, domek: §f" + cfg.homeName.trim() + " §7(+" + got + " obsydianu)");
         setState(State.HOMING, "/home (+" + got + " obsydianu)");
     }
 
     private void tickHoming(Minecraft mc, FarmerConfig cfg) {
         releaseKeys(mc);
-        if (mc.level.dimension() != Level.NETHER) { setState(State.AFTER_HOME, "W domu"); return; }
+        if (mc.level.dimension() != Level.NETHER) {
+            if (mc.player.containerMenu != mc.player.inventoryMenu) mc.player.closeContainer();
+            setState(State.AFTER_HOME, "W domu");
+            return;
+        }
+        if (!handleHomeMenu(mc, cfg)) return;
         if (timer == 20 * 15) sendHome(mc, cfg); // drugi raz, gdyby pierwszy nie przeszedł (cooldown)
-        if (timer > 20 * 40) stop("/home " + cfg.homeName + " nie zadziałał");
+        if (timer > 20 * 40) stop("/home nie zadziałał");
+    }
+
+    /**
+     * Na serwerach z menu domków (/home otwiera GUI) klika domek o nazwie z ustawień.
+     * @return false, jeśli trzeba przerwać (stop)
+     */
+    private boolean handleHomeMenu(Minecraft mc, FarmerConfig cfg) {
+        LocalPlayer p = mc.player;
+        AbstractContainerMenu menu = p.containerMenu;
+        if (menu == p.inventoryMenu) { homeMenuTicks = 0; return true; }
+
+        homeMenuTicks++;
+        if (homeClicked) {
+            // Po kliknięciu zamknij menu, jeśli serwer sam tego nie zrobił
+            if (timer - homeClickTimer > 20) p.closeContainer();
+            return true;
+        }
+        if (homeMenuTicks < 5) return true; // poczekaj, aż przyjdą przedmioty
+
+        String wanted = cfg.homeName.trim().toLowerCase();
+        int size = menu.slots.size() - 36; // bez ekwipunku gracza
+        int exact = -1, partial = -1;
+        for (int i = 0; i < size; i++) {
+            ItemStack st = menu.slots.get(i).getItem();
+            if (st.isEmpty()) continue;
+            String name = st.getHoverName().getString().replaceAll("§.", "").trim().toLowerCase();
+            if (name.equals(wanted)) { exact = i; break; }
+            if (partial < 0 && !wanted.isEmpty() && name.contains(wanted)) partial = i;
+        }
+        int slot = exact >= 0 ? exact : partial;
+        if (slot < 0) {
+            if (homeMenuTicks > 40) {
+                p.closeContainer();
+                stop("w menu domków nie ma \"" + cfg.homeName + "\" - wpisz w menu moda np. Domek #2");
+                return false;
+            }
+            return true;
+        }
+        mc.gameMode.handleInventoryMouseClick(menu.containerId, slot, 0, ClickType.PICKUP, p);
+        homeClicked = true;
+        homeClickTimer = timer;
+        msg(mc, "§7Klikam domek: §f" + menu.slots.get(slot).getItem().getHoverName().getString());
+        return true;
     }
 
     private void tickAfterHome(Minecraft mc, LocalPlayer p, FarmerConfig cfg) {
@@ -367,7 +418,12 @@ public class FarmerController {
 
     private void tickEmergency(Minecraft mc, FarmerConfig cfg) {
         releaseKeys(mc);
-        if (mc.level.dimension() != Level.NETHER) { stop(emergencyReason); return; }
+        if (mc.level.dimension() != Level.NETHER) {
+            if (mc.player.containerMenu != mc.player.inventoryMenu) mc.player.closeContainer();
+            stop(emergencyReason);
+            return;
+        }
+        if (!handleHomeMenu(mc, cfg)) return;
         if (timer == 20 * 10) sendHome(mc, cfg);
         if (timer > 20 * 30) stop(emergencyReason + " (a /home nie zadziałał!)");
     }
@@ -554,7 +610,10 @@ public class FarmerController {
     // ------------------------------------------------------------------ pomocnicze
 
     private void sendHome(Minecraft mc, FarmerConfig cfg) {
-        mc.player.connection.sendCommand("home " + cfg.homeName.trim());
+        // Serwer otwiera menu domków; właściwy domek klika handleHomeMenu()
+        homeClicked = false;
+        homeMenuTicks = 0;
+        mc.player.connection.sendCommand("home");
     }
 
     private void setState(State s, String newStatus) {

@@ -297,11 +297,11 @@ public class FarmerController {
         // "brak dropów" sprawdzamy dopiero po 0,75 s. Max 6 s zbierania.
         if (drops.isEmpty()) {
             releaseMovement(mc);
-            if (timer > 15) finishCycle(mc, p);
+            if (timer > 10) finishCycle(mc, p);
             return;
         }
         // Dłuższy limit, bo zbiera też obsydian leżący dalej (do collectRadius bloków)
-        if (timer > 20 * 15) { finishCycle(mc, p); return; }
+        if (timer > 20 * 8) { finishCycle(mc, p); return; }
 
         ItemEntity nearest = null;
         double best = Double.MAX_VALUE;
@@ -577,7 +577,8 @@ public class FarmerController {
         p.setXRot(15f);
         mc.options.keyUp.setDown(true);
         // Skradanie w Netherze: nie spadniesz z krawędzi do lawy
-        mc.options.keyShift.setDown(sneak);
+        // Skradaj się tylko, gdy przed tobą jest dziura albo lawa w pobliżu; inaczej idź normalnie (3x szybciej)
+        mc.options.keyShift.setDown(sneak && dangerAhead(mc, p, dx, dz));
         mc.options.keyJump.setDown(p.horizontalCollision && p.onGround());
 
         if (stuckCheckPos == null) stuckCheckPos = p.position();
@@ -587,6 +588,22 @@ public class FarmerController {
             stuckCheckPos = p.position();
         }
         return stuckStrikes < 3;
+    }
+
+    private boolean dangerAhead(Minecraft mc, LocalPlayer p, double dx, double dz) {
+        double len = Math.sqrt(dx * dx + dz * dz);
+        if (len < 1.0E-3) return true;
+        BlockPos feet = p.blockPosition();
+        // Lawa w promieniu 2 bloków = ostrożnie
+        for (BlockPos b : BlockPos.betweenClosed(feet.offset(-2, -2, -2), feet.offset(2, 1, 2))) {
+            if (mc.level.getFluidState(b).is(FluidTags.LAVA)) return true;
+        }
+        // Dziura przed nami (sprawdzamy 0,7 i 1,4 bloku do przodu)
+        for (double step : new double[]{0.7, 1.4}) {
+            BlockPos ahead = BlockPos.containing(p.getX() + dx / len * step, p.getY() - 0.5, p.getZ() + dz / len * step);
+            if (mc.level.getBlockState(ahead).isAir() && mc.level.getBlockState(ahead.below()).isAir()) return true;
+        }
+        return false;
     }
 
     private void lookAt(LocalPlayer p, Vec3 v) {

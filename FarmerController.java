@@ -1,6 +1,7 @@
 package pl.obsidianfarmer;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ReceivingLevelScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
@@ -8,6 +9,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -64,6 +66,9 @@ public class FarmerController {
     private int stuckStrikes;
 
     private int prevSlot;
+    private ResourceKey<Level> lastDim;
+    private int graceTicks;
+    private int nullTicks;
     private int foodAtEatStart;
 
     // ------------------------------------------------------------------ API
@@ -104,14 +109,24 @@ public class FarmerController {
 
     public void tick(Minecraft mc) {
         if (state == State.IDLE) return;
-        if (mc.player == null || mc.level == null || mc.gameMode == null) { stop("rozłączono"); return; }
+        // Podczas zmiany wymiaru gracz/świat bywa chwilowo null: czekamy, nie wyłączamy
+        if (mc.player == null || mc.level == null || mc.gameMode == null) {
+            if (++nullTicks > 20 * 30) stop("rozłączono");
+            return;
+        }
+        nullTicks = 0;
         LocalPlayer p = mc.player;
         FarmerConfig cfg = ObsidianFarmerClient.CONFIG;
+
+        // Po zmianie wymiaru przez 3 s ignoruj HP/graczy (gra podaje wtedy dziwne wartości)
+        if (mc.level.dimension() != lastDim) { lastDim = mc.level.dimension(); graceTicks = 60; }
+        boolean loading = mc.screen instanceof ReceivingLevelScreen;
+        if (graceTicks > 0 && !loading) graceTicks--;
         timer++;
 
-        if (p.isDeadOrDying()) { stop("śmierć"); return; }
+        if (graceTicks == 0 && p.isDeadOrDying()) { stop("śmierć"); return; }
 
-        if (state != State.EMERGENCY_HOME) {
+        if (state != State.EMERGENCY_HOME && graceTicks == 0) {
             String danger = checkDanger(mc, cfg);
             if (danger != null) { emergency(mc, danger); return; }
         }
@@ -175,20 +190,32 @@ public class FarmerController {
 
     private void tickArrived(Minecraft mc, LocalPlayer p, FarmerConfig cfg) {
         releaseKeys(mc);
+        // Czekaj, aż zniknie ekran ładowania i chunk pod graczem się wczyta
+        if (mc.screen instanceof ReceivingLevelScreen || !mc.level.hasChunkAt(p.blockPosition())) {
+            timer = 0;
+            status = "Ładuję Nether...";
+            return;
+        }
         // Krótko: trzeba zniszczyć portal, zanim gra odeśle nas z powrotem
         if (timer < Math.min(cfg.arrivalDelayTicks, 10)) return;
 
-        origin = p.blockPosition();
+        BlockPos here = p.blockPosition();
+        int nearby = 0;
+        for (BlockPos pos : BlockPos.betweenClosed(here.offset(-SCAN_RADIUS, -SCAN_RADIUS, -SCAN_RADIUS),
+                here.offset(SCAN_RADIUS, SCAN_RADIUS, SCAN_RADIUS))) {
+            if (mc.level.getBlockState(pos).is(Blocks.OBSIDIAN)) nearby++;
+        }
+        if (nearby == 0) {
+            // Chunki mogą dochodzić z opóźnieniem: próbuj do 5 s
+            status = "Szukam obsydianu...";
+            if (timer < 100) return;
+            stop("brak obsydianu przy portalu");
+            return;
+        }
+        origin = here;
         skipped.clear();
         target = null;
         obsidianBeforeCycle = countObsidian(p);
-
-        int nearby = 0;
-        for (BlockPos pos : BlockPos.betweenClosed(origin.offset(-SCAN_RADIUS, -SCAN_RADIUS, -SCAN_RADIUS),
-                origin.offset(SCAN_RADIUS, SCAN_RADIUS, SCAN_RADIUS))) {
-            if (mc.level.getBlockState(pos).is(Blocks.OBSIDIAN)) nearby++;
-        }
-        if (nearby == 0) { stop("brak obsydianu przy portalu"); return; }
         if (nearby > cfg.maxObsidianNearby) {
             emergency(mc, "za dużo obsydianu wokół (" + nearby + "), to chyba czyjś portal/budowla");
             return;

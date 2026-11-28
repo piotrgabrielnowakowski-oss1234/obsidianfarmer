@@ -237,10 +237,12 @@ public class FarmerController {
             targetTicks = 0;
             if (target == null) {
                 BlockPos far = pickTarget(mc, p, false);
+                // Podchodź tylko do bloków tuż poza zasięgiem; dalsze to nie portal
+                if (far != null && p.getEyePosition().distanceTo(Vec3.atCenterOf(far)) > 6.0) far = null;
                 if (far == null) { releaseKeys(mc); setState(State.COLLECTING, "Zbieram dropy"); return; }
                 if (!far.equals(farTarget)) { farTarget = far.immutable(); farTicks = 0; }
-                // Max 5 s podchodzenia do jednego bloku, potem go pomijamy
-                if (++farTicks > 100 || !walkTowards(mc, p, Vec3.atCenterOf(far), true)) {
+                // Max 2 s podchodzenia do jednego bloku, potem go pomijamy
+                if (++farTicks > 40 || !walkTowards(mc, p, Vec3.atCenterOf(far), true)) {
                     skipped.add(farTarget);
                     farTarget = null;
                     stuckStrikes = 0;
@@ -263,11 +265,12 @@ public class FarmerController {
 
     private void tickCollecting(Minecraft mc, LocalPlayer p) {
         List<ItemEntity> drops = mc.level.getEntitiesOfClass(ItemEntity.class,
-                AABB.ofSize(Vec3.atCenterOf(origin), 16, 10, 16),
+                AABB.ofSize(Vec3.atCenterOf(origin), 10, 8, 10),
                 e -> e.getItem().is(Items.OBSIDIAN)
                         && !mc.level.getFluidState(e.blockPosition()).is(FluidTags.LAVA)
                         && e.getY() > origin.getY() - 3);
-        if (drops.isEmpty() || timer > 20 * 12) { finishCycle(mc, p); return; }
+        // Dropy z portalu leżą obok: max 3 s zbierania
+        if (drops.isEmpty() || timer > 20 * 3) { finishCycle(mc, p); return; }
 
         ItemEntity nearest = null;
         double best = Double.MAX_VALUE;
@@ -275,6 +278,7 @@ public class FarmerController {
             double d = e.distanceToSqr(p);
             if (d < best) { best = d; nearest = e; }
         }
+        // Skradanie zostaje: portal może wisieć nad lawą
         if (!walkTowards(mc, p, nearest.position(), true)) finishCycle(mc, p);
     }
 
@@ -349,7 +353,7 @@ public class FarmerController {
 
     private void tickAfterHome(Minecraft mc, LocalPlayer p, FarmerConfig cfg) {
         releaseKeys(mc);
-        if (timer < 30) return;
+        if (timer < 10) return;
         boolean deposit = stopAfterDeposit
                 || countObsidian(p) >= cfg.depositThreshold
                 || freeSlots(p) <= 1;

@@ -52,6 +52,8 @@ public class FarmerController {
     private BlockPos origin;
     private BlockPos target;
     private int targetTicks;
+    private BlockPos farTarget;
+    private int farTicks;
     private final Set<BlockPos> skipped = new HashSet<>();
 
     private int obsidianBeforeCycle;
@@ -225,15 +227,21 @@ public class FarmerController {
     }
 
     private void tickMining(Minecraft mc, LocalPlayer p, FarmerConfig cfg) {
+        // Twardy limit: po 60 s kopania i tak idziemy dalej
+        if (timer > 20 * 60) { releaseKeys(mc); setState(State.COLLECTING, "Zbieram dropy"); return; }
         if (target == null || !mc.level.getBlockState(target).is(Blocks.OBSIDIAN)) {
             target = pickTarget(mc, p, true);
             targetTicks = 0;
             if (target == null) {
                 BlockPos far = pickTarget(mc, p, false);
                 if (far == null) { releaseKeys(mc); setState(State.COLLECTING, "Zbieram dropy"); return; }
-                if (!walkTowards(mc, p, Vec3.atCenterOf(far), true)) {
-                    skipped.add(far.immutable());
+                if (!far.equals(farTarget)) { farTarget = far.immutable(); farTicks = 0; }
+                // Max 5 s podchodzenia do jednego bloku, potem go pomijamy
+                if (++farTicks > 100 || !walkTowards(mc, p, Vec3.atCenterOf(far), true)) {
+                    skipped.add(farTarget);
+                    farTarget = null;
                     stuckStrikes = 0;
+                    releaseMovement(mc);
                 }
                 return;
             }
@@ -277,6 +285,7 @@ public class FarmerController {
         cfg.save();
         if (cfg.sessionLimit > 0 && sessionCollected >= cfg.sessionLimit) stopAfterDeposit = true;
         sendHome(mc, cfg);
+        msg(mc, "§7Wysyłam §f/home " + cfg.homeName.trim() + " §7(+" + got + " obsydianu)");
         setState(State.HOMING, "/home (+" + got + " obsydianu)");
     }
 

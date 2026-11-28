@@ -54,7 +54,9 @@ public class FarmerController {
     private int targetTicks;
     private BlockPos farTarget;
     private int farTicks;
+    private boolean retriedSkipped;
     private final Set<BlockPos> skipped = new HashSet<>();
+    private final Set<Integer> ignoredDrops = new HashSet<>();
 
     private int obsidianBeforeCycle;
     private int sessionCollected;
@@ -75,6 +77,7 @@ public class FarmerController {
     private int homeMenuTicks;
     private int homeClickTimer;
     private int foodAtEatStart;
+    private boolean warnedNoFood;
 
     // ------------------------------------------------------------------ API
 
@@ -144,9 +147,15 @@ public class FarmerController {
             return;
         }
 
-        if (cfg.autoEat && canPauseForFood() && p.getFoodData().getFoodLevel() <= 14) {
+        // Jedz, gdy brakuje 2 udek (głód <= 16 z 20)
+        if (cfg.autoEat && canPauseForFood() && p.getFoodData().getFoodLevel() <= 16) {
             int food = findFood(p);
+            if (food < 0 && !warnedNoFood) {
+                msg(mc, "§eJestem głodny, ale nie mam jedzenia w hotbarze (1-9)!");
+                warnedNoFood = true;
+            }
             if (food >= 0) {
+                warnedNoFood = false;
                 releaseKeys(mc);
                 resumeState = state;
                 prevSlot = p.getInventory().selected;
@@ -219,6 +228,8 @@ public class FarmerController {
         }
         origin = here;
         skipped.clear();
+        ignoredDrops.clear();
+        retriedSkipped = false;
         target = null;
         obsidianBeforeCycle = countObsidian(p);
         if (nearby > cfg.maxObsidianNearby) {
@@ -238,11 +249,21 @@ public class FarmerController {
             if (target == null) {
                 BlockPos far = pickTarget(mc, p, false);
                 // Podchodź tylko do bloków tuż poza zasięgiem; dalsze to nie portal
-                if (far != null && p.getEyePosition().distanceTo(Vec3.atCenterOf(far)) > 6.0) far = null;
-                if (far == null) { releaseKeys(mc); setState(State.COLLECTING, "Zbieram dropy"); return; }
+                if (far != null && p.getEyePosition().distanceTo(Vec3.atCenterOf(far)) > 7.0) far = null;
+                if (far == null) {
+                    // Druga próba dla bloków pominiętych po timeoucie (raz na cykl)
+                    if (!retriedSkipped && !skipped.isEmpty()) {
+                        retriedSkipped = true;
+                        skipped.clear();
+                        return;
+                    }
+                    releaseKeys(mc);
+                    setState(State.COLLECTING, "Zbieram dropy");
+                    return;
+                }
                 if (!far.equals(farTarget)) { farTarget = far.immutable(); farTicks = 0; }
-                // Max 2 s podchodzenia do jednego bloku, potem go pomijamy
-                if (++farTicks > 40 || !walkTowards(mc, p, Vec3.atCenterOf(far), true)) {
+                // Max 3 s podchodzenia do jednego bloku, potem go pomijamy
+                if (++farTicks > 60 || !walkTowards(mc, p, Vec3.atCenterOf(far), true)) {
                     skipped.add(farTarget);
                     farTarget = null;
                     stuckStrikes = 0;
@@ -265,12 +286,18 @@ public class FarmerController {
 
     private void tickCollecting(Minecraft mc, LocalPlayer p) {
         List<ItemEntity> drops = mc.level.getEntitiesOfClass(ItemEntity.class,
-                AABB.ofSize(Vec3.atCenterOf(origin), 10, 8, 10),
-                e -> e.getItem().is(Items.OBSIDIAN)
+                AABB.ofSize(Vec3.atCenterOf(origin), 14, 10, 14),
+                e -> e.getItem().is(Items.OBSIDIAN) && !ignoredDrops.contains(e.getId())
                         && !mc.level.getFluidState(e.blockPosition()).is(FluidTags.LAVA)
                         && e.getY() > origin.getY() - 3);
-        // Dropy z portalu leżą obok: max 3 s zbierania
-        if (drops.isEmpty() || timer > 20 * 3) { finishCycle(mc, p); return; }
+        // Item z ostatniego bloku pojawia się u klienta z opóźnieniem, więc
+        // "brak dropów" sprawdzamy dopiero po 0,75 s. Max 6 s zbierania.
+        if (drops.isEmpty()) {
+            releaseMovement(mc);
+            if (timer > 15) finishCycle(mc, p);
+            return;
+        }
+        if (timer > 20 * 6) { finishCycle(mc, p); return; }
 
         ItemEntity nearest = null;
         double best = Double.MAX_VALUE;
@@ -278,8 +305,12 @@ public class FarmerController {
             double d = e.distanceToSqr(p);
             if (d < best) { best = d; nearest = e; }
         }
-        // Skradanie zostaje: portal może wisieć nad lawą
-        if (!walkTowards(mc, p, nearest.position(), true)) finishCycle(mc, p);
+        // Skradanie zostaje: portal może wisieć nad lawą.
+        // Jeśli do tego itemu nie da się dojść, pomiń go zamiast kończyć całe zbieranie.
+        if (!walkTowards(mc, p, nearest.position(), true)) {
+            ignoredDrops.add(nearest.getId());
+            stuckStrikes = 0;
+        }
     }
 
     private void finishCycle(Minecraft mc, LocalPlayer p) {
@@ -434,7 +465,11 @@ public class FarmerController {
 
     private void tickEating(Minecraft mc, LocalPlayer p) {
         mc.options.keyUse.setDown(true);
-        if (p.getFoodData().getFoodLevel() > foodAtEatStart || timer > 80) {
+        // Zacznij jeść bezpośrednio (działa też bez fokusu okna), ponawiaj gdy przerwane
+        if (!p.isUsingItem() && timer % 10 == 1) {
+            mc.gameMode.useItem(p, InteractionHand.MAIN_HAND);
+        }
+        if (p.getFoodData().getFoodLevel() > foodAtEatStart || timer > 100) {
             mc.options.keyUse.setDown(false);
             p.getInventory().selected = prevSlot;
             State back = resumeState;
